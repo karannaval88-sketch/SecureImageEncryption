@@ -1,6 +1,7 @@
 import os
 import cv2
 import time
+import hashlib
 from PySide6.QtWidgets import (
     QWidget, QLabel, QPushButton, QVBoxLayout, QFrame, 
     QLineEdit, QGraphicsDropShadowEffect, QCheckBox, QHBoxLayout, QToolButton,
@@ -24,8 +25,12 @@ for path in POSSIBLE_PATHS:
         USERS_FILE = path
         break
 
+# --- PASSWORD HASH ---
+def hash_password(password: str) -> str:
+    return hashlib.sha256(password.encode()).hexdigest()
+
 # =========================================================================
-# 🛠️ PREMIUM UI COMPONENTS (Standardized + Neon Glow)
+# 🛠️ PREMIUM UI COMPONENTS
 # =========================================================================
 
 class CachedBackground(QWidget):
@@ -63,7 +68,7 @@ class NeonGlowCard(QFrame):
         self._glow_color = QColor("#38bdf8") # Default Cyan/Blue
         self.setStyleSheet("""
             NeonGlowCard {
-                background-color: rgba(30, 41, 59, 0.4); 
+                background-color: rgba(30, 41, 59, 0.6); 
                 border-radius: 24px;
             }
         """)
@@ -225,7 +230,7 @@ class LoginWindow(QWidget):
         self.card = NeonGlowCard()
         self.card.setFixedSize(420, 480) 
         
-        # Start with default blue pulse
+        # Start Blue Pulse
         self.glow_anim = AnimUtils.pulse_neon_glow(self.card, "#38bdf8", "#0ea5e9")
         
         # Card Layout
@@ -241,7 +246,6 @@ class LoginWindow(QWidget):
         if not os.path.exists(icon_path): icon_path = os.path.join(ICON_DIR, "lock_login.png")
         if os.path.exists(icon_path):
             pix = QPixmap(icon_path)
-            # Kept original color (no masking applied)
             self.lbl_icon.setPixmap(pix.scaled(70, 70, Qt.KeepAspectRatio, Qt.SmoothTransformation))
         
         # 2. Title
@@ -266,7 +270,7 @@ class LoginWindow(QWidget):
         self.user_frame, self.user_input, _ = self.create_custom_input("user.png", "Username", is_password=False)
         self.pass_frame, self.pass_input, self.btn_eye = self.create_custom_input("lock_login.png", "Password", is_password=True)
 
-        # 5. Checkbox (Larger Size)
+        # 5. Checkbox
         self.chk_face = QCheckBox(" Verify Identity (Face ID)")
         self.chk_face.setCursor(Qt.PointingHandCursor)
         self.set_checkbox_icon("#94a3b8", size=26)
@@ -310,7 +314,6 @@ class LoginWindow(QWidget):
         super().resizeEvent(event)
 
     def create_custom_input(self, icon_name, placeholder, is_password):
-        """Creates a Frame that acts as a container for Icon + Input + Eye"""
         frame = QFrame()
         frame.setFixedHeight(50)
         frame.setStyleSheet("""
@@ -330,7 +333,6 @@ class LoginWindow(QWidget):
         lbl_icon.setFixedSize(20, 20)
         lbl_icon.setStyleSheet("background: transparent; border: none;")
         lbl_icon.setScaledContents(True)
-        # Use White Icon
         icon_path = os.path.join(ICON_DIR, icon_name)
         if os.path.exists(icon_path):
             pix = QPixmap(icon_path)
@@ -391,7 +393,6 @@ class LoginWindow(QWidget):
         self.glow_anim = AnimUtils.pulse_neon_glow(self.card, "#38bdf8", "#0ea5e9")
         self.btn_login.update_style(is_success=False)
 
-
     def handle_checkbox_click(self):
         if self.chk_face.isChecked():
             self.chk_face.setChecked(False) 
@@ -437,7 +438,6 @@ class LoginWindow(QWidget):
         """)
         self.btn_login.update_style(is_success=True)
 
-
     def stop_camera_view(self):
         if self.face_worker: self.face_worker.stop()
         self.lbl_camera.hide()
@@ -450,14 +450,19 @@ class LoginWindow(QWidget):
 
     def check_credentials_from_file(self, username, password):
         if not USERS_FILE: return username == "admin" and password == "admin"
+        hashed = hash_password(password)
         try:
             with open(USERS_FILE, "r", encoding="utf-8") as f:
                 for line in f:
                     if not line.strip(): continue
-                    parts = line.strip().split(",")
-                    if len(parts) >= 2 and parts[0].strip() == username and parts[1].strip() == password:
-                        return True
-        except: pass
+                    parts = line.strip().split(",", 1)
+                    if len(parts) >= 2:
+                        u, p = parts[0].strip(), parts[1].strip()
+                        if u == username and p == hashed:
+                            return True
+        except Exception as e:
+           print("FaceAuthWorker error:", e)
+
         return False
 
     def final_login_check(self):

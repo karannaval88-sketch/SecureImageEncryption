@@ -442,7 +442,11 @@ class EncryptWindow(QWidget):
                 padded_data = pad(file_data, AES.block_size)
                 ciphertext = cipher_aes.encrypt(padded_data)
                 key_pair = RSA.generate(2048)
-                self.private_key_data = key_pair.export_key()
+                self.private_key_data = key_pair.export_key(
+                  passphrase=password,
+                  pkcs=8,
+                  protection="scryptAndAES128-CBC"
+                )
                 public_key = key_pair.publickey()
                 cipher_rsa = PKCS1_OAEP.new(public_key)
                 enc_session_key = cipher_rsa.encrypt(session_key)

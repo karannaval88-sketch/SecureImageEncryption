@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 venv/
 .env
+users/users.txt
 
 # Flutter / Dart
 .build/
@@ -21,4 +22,3 @@ Thumbs.db
 # Logs
 *.log
 
-users.txt
