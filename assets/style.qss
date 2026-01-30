@@ -1,0 +1,49 @@
+* {
+    font-family: "Segoe UI";
+}
+
+QWidget {
+    background-color: #F0F6FF;
+}
+
+QFrame#Card {
+    background-color: white;
+    border-radius: 28px;
+}
+
+QLabel#Title {
+    font-size: 28px;
+    font-weight: 700;
+    color: #0F172A;
+}
+
+QLabel#Subtitle {
+    font-size: 13px;
+    color: #64748B;
+}
+
+QPushButton {
+    border-radius: 22px;
+    height: 72px;
+    font-size: 15px;
+    padding-left: 22px;
+    text-align: left;
+}
+
+QPushButton#Primary {
+    background-color: #2563EB;
+    color: white;
+}
+
+QPushButton#Primary:hover {
+    background-color: #1D4ED8;
+}
+
+QPushButton#Secondary {
+    background-color: #EEF2FF;
+    color: #0F172A;
+}
+
+QPushButton#Secondary:hover {
+    background-color: #E0E7FF;
+}
