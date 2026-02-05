@@ -36,7 +36,7 @@ def get_hostname():
     return socket.gethostname()
 
 # =========================================================================
-# 🛠️ PREMIUM UI COMPONENTS (Standardized)
+# 🛠️ PREMIUM UI COMPONENTS
 # =========================================================================
 
 class CachedBackground(QWidget):
@@ -95,11 +95,12 @@ class BreathingDropZone(QLabel):
         super().__init__(text, parent)
         self.setCursor(Qt.PointingHandCursor)
         self.setAlignment(Qt.AlignCenter)
-        self.setFixedSize(280, 320) 
+        self.setFixedSize(280, 320)
+        self.setWordWrap(True)
         self._glow_alpha = 0 
         self._border_color = QColor("rgba(255, 255, 255, 0.2)")
         self._is_active = False
-        self.setStyleSheet("background: rgba(255, 255, 255, 0.03); border-radius: 20px; color: #94a3b8; font-weight: 600; font-size: 14px; border: none;")
+        self.setStyleSheet("background: rgba(255, 255, 255, 0.03); border-radius: 20px; color: #cbd5e1; font-weight: 600; font-size: 14px; border: none; padding: 10px;")
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton: self.clicked.emit()
@@ -122,11 +123,28 @@ class BreathingDropZone(QLabel):
     def get_glow_alpha(self): return self._glow_alpha
     def set_glow_alpha(self, val): self._glow_alpha = val; self.update()
     glowAlpha = Property(int, get_glow_alpha, set_glow_alpha)
+    
     def set_active(self, active):
         self._is_active = active
-        if active: self.setStyleSheet("background: transparent; border: 3px solid #38bdf8; border-radius: 20px;")
-        else: self.setStyleSheet("background: rgba(255, 255, 255, 0.03); border-radius: 20px; color: #94a3b8; font-weight: 600; font-size: 14px; border: none;")
+        if active: 
+            self.setStyleSheet("background: transparent; border: 3px solid #38bdf8; border-radius: 20px; color: #ffffff; padding: 10px;")
+        else: 
+            self.setStyleSheet("background: rgba(255, 255, 255, 0.03); border-radius: 20px; color: #cbd5e1; font-weight: 600; font-size: 14px; border: none; padding: 10px;")
         self.update()
+
+    def show_preview(self, file_path):
+        if not file_path or not os.path.exists(file_path): return
+        if file_path.lower().endswith(('.png', '.jpg', '.jpeg', '.bmp', '.gif', '.webp')):
+            pix = QPixmap(file_path)
+            if not pix.isNull():
+                scaled = pix.scaled(self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                self.setPixmap(scaled)
+                self.setText("") 
+                self.set_active(True)
+                return
+        self.setPixmap(QPixmap())
+        self.setText(f"FILE SELECTED:\n\n{os.path.basename(file_path)}")
+        self.set_active(True)
 
 class AnimUtils:
     @staticmethod
@@ -242,7 +260,10 @@ class Scanner(QThread):
     def stop(self): self.running = False; self.wait()
 
 class SenderWorker(QThread):
-    progress = Signal(int); status = Signal(str); finished = Signal(); error = Signal(str)
+    progress = Signal(int); status = Signal(str); error = Signal(str)
+    # ✅ FIX: Renamed signal to avoid conflict with built-in finished()
+    transfer_complete = Signal() 
+
     def __init__(self, target_ip, filepath):
         super().__init__()
         self.ip = target_ip; self.filepath = filepath
@@ -279,7 +300,10 @@ class SenderWorker(QThread):
                     self.progress.emit(int((sent / filesize) * 100))
             
             sock.sendall(cipher.digest())
-            self.status.emit("Sent Successfully!"); self.finished.emit(); sock.close()
+            self.status.emit("Sent Successfully!")
+            # ✅ FIX: Emit custom signal
+            self.transfer_complete.emit()
+            sock.close()
         except Exception as e: self.error.emit(f"Error: {str(e)}")
 
 class ReceiverWorker(QThread):
@@ -347,7 +371,7 @@ class TransferWindow(QWidget):
         self.unique_id = uuid.uuid4().hex[:8]
         self.selected_file = None
         self.temp_received_file = None
-        self.last_saved_path = None # Track saved file
+        self.last_saved_path = None
         self.original_filename = None
         self.beacon = None
         self.scanner = None
@@ -364,7 +388,7 @@ class TransferWindow(QWidget):
         grid.setRowStretch(0, 1); grid.setRowStretch(2, 1)
         grid.setColumnStretch(0, 1); grid.setColumnStretch(2, 1)
 
-        # 1. COMPACT GLASS CARD (850px)
+        # COMPACT GLASS CARD
         self.card = QFrame(); self.card.setObjectName("card"); self.card.setFixedWidth(850)
         self.card.setStyleSheet("""
             #card {
@@ -375,14 +399,14 @@ class TransferWindow(QWidget):
             }
         """)
 
-        layout = QVBoxLayout(self.card); layout.setContentsMargins(30, 30, 30, 30); layout.setSpacing(15)
+        layout = QVBoxLayout(self.card); layout.setContentsMargins(20, 20, 20, 20); layout.setSpacing(10)
 
         # Header
         title = QLabel("Secure Share"); title.setFont(QFont("Segoe UI", 26, QFont.Bold)); title.setStyleSheet("color: white; border: none; background: transparent;"); title.setAlignment(Qt.AlignCenter)
         desc = QLabel("Transfer files instantly to devices on local network."); desc.setStyleSheet("color: #94a3b8; font-size: 14px; border: none; background: transparent;"); desc.setAlignment(Qt.AlignCenter)
         layout.addWidget(title); layout.addWidget(desc); layout.addSpacing(10)
 
-        # Tabs (Toggle Style)
+        # Tabs
         tabs_layout = QHBoxLayout(); tabs_layout.setSpacing(15)
         self.btn_send_mode = PremiumButton("Send File"); self.btn_send_mode.clicked.connect(lambda: self.switch_mode("send"))
         self.btn_recv_mode = PremiumButton("Receive File", is_secondary=True); self.btn_recv_mode.clicked.connect(lambda: self.switch_mode("recv"))
@@ -396,14 +420,12 @@ class TransferWindow(QWidget):
         self.page_send = QWidget()
         l_send = QHBoxLayout(self.page_send); l_send.setSpacing(30); l_send.setContentsMargins(0, 20, 0, 0)
         
-        # Left: File
         left_col = QVBoxLayout(); left_col.setAlignment(Qt.AlignTop)
         self.preview_send = BreathingDropZone("No File Selected"); self.preview_send.clicked.connect(self.select_file)
         self.anim_send = AnimUtils.pulse_glow_property(self.preview_send)
         btn_sel = PremiumButton("Select File", is_secondary=True); btn_sel.clicked.connect(self.select_file)
         left_col.addWidget(self.preview_send); left_col.addSpacing(10); left_col.addWidget(btn_sel)
         
-        # Right: Devices
         right_col = QVBoxLayout()
         lbl_dev = QLabel("Nearby Devices"); lbl_dev.setStyleSheet("color: #cbd5e1; font-weight: bold; font-size: 14px; border: none;")
         self.btn_refresh = PremiumButton("Scan", is_secondary=True); self.btn_refresh.setFixedSize(80, 30); self.btn_refresh.clicked.connect(self.start_scanning)
@@ -419,7 +441,6 @@ class TransferWindow(QWidget):
         self.btn_action_send = PremiumButton("Send to Device"); self.btn_action_send.setEnabled(False); self.btn_action_send.clicked.connect(self.start_sending)
         
         right_col.addLayout(h_dev); right_col.addWidget(self.list_devices); right_col.addWidget(self.btn_manual, alignment=Qt.AlignRight); right_col.addSpacing(10); right_col.addWidget(self.btn_action_send)
-        
         l_send.addLayout(left_col); l_send.addLayout(right_col)
         self.stack.addWidget(self.page_send)
 
@@ -427,11 +448,8 @@ class TransferWindow(QWidget):
         self.page_recv = QWidget()
         l_recv = QVBoxLayout(self.page_recv); l_recv.setAlignment(Qt.AlignCenter); l_recv.setSpacing(20)
         
-        # Matching Size for Receiver Radar (280x320)
         self.status_icon = BreathingDropZone("Waiting..."); self.status_icon.setText("Receive Mode\nOFF")
         self.anim_recv = AnimUtils.pulse_glow_property(self.status_icon)
-        
-        # ✅ FIX: Enable Click to Open
         self.status_icon.clicked.connect(self.open_saved_file)
         
         self.lbl_recv_status = QLabel("Ready to start receiving..."); self.lbl_recv_status.setStyleSheet("color: #94a3b8; font-size: 14px; border: none;")
@@ -482,8 +500,7 @@ class TransferWindow(QWidget):
         path, _ = QFileDialog.getOpenFileName(self, "Select File")
         if path:
             self.selected_file = path
-            self.preview_send.setText(os.path.basename(path))
-            self.preview_send.set_active(True)
+            self.preview_send.show_preview(path)
             self.anim_send.stop()
 
     def start_scanning(self):
@@ -515,15 +532,22 @@ class TransferWindow(QWidget):
         if not self.selected_file: return
         ip = self.list_devices.currentItem().data(Qt.UserRole)
         self.progress.show()
+        self.btn_action_send.setEnabled(False) # Disable to prevent double click
         self.sender = SenderWorker(ip, self.selected_file)
         self.sender.progress.connect(self.progress.setValue)
         self.sender.status.connect(lambda s: self.btn_action_send.setText(s))
-        self.sender.finished.connect(self.on_send_finished)
-        self.sender.error.connect(lambda e: ModernMessageBox("Error", e, self).exec())
+        
+        # ✅ FIX: Connect CUSTOM signal, NOT standard finished()
+        self.sender.transfer_complete.connect(self.on_send_finished)
+        
+        self.sender.error.connect(lambda e: (ModernMessageBox("Error", e, self).exec(), self.reset_ui()))
         self.sender.start()
 
     def on_send_finished(self):
-        self.btn_action_send.setText("Sent Successfully!"); QTimer.singleShot(2000, self.reset_ui)
+        # ✅ FIX: Show Success Message then Refresh
+        dlg = ModernMessageBox("Success", "File has been sent successfully!", self)
+        dlg.exec()
+        self.reset_ui()
 
     def toggle_receive_mode(self):
         if self.beacon:
@@ -551,7 +575,7 @@ class TransferWindow(QWidget):
     def on_file_transfer_done(self, path, name):
         self.temp_received_file = path; self.original_filename = name
         self.btn_toggle_recv.hide(); self.btn_save_file.show()
-        self.status_icon.setText(f"Received:\n{name}")
+        self.status_icon.show_preview(path)
 
     def save_final_file(self):
         path, _ = QFileDialog.getSaveFileName(self, "Save File", self.original_filename)
@@ -561,12 +585,8 @@ class TransferWindow(QWidget):
             ModernMessageBox("Saved", "File Saved!", self).exec()
             self.stop_all_threads(); self.btn_save_file.hide(); self.btn_open_file.show(); self.btn_close_action.show()
 
-    # ✅ FIX: Smart Open Logic (Temp vs Saved)
     def open_saved_file(self):
-        target_path = self.last_saved_path
-        if not target_path:
-            target_path = self.temp_received_file
-            
+        target_path = self.last_saved_path if self.last_saved_path else self.temp_received_file
         if target_path and os.path.exists(target_path):
             QDesktopServices.openUrl(QUrl.fromLocalFile(target_path))
 
@@ -582,11 +602,35 @@ class TransferWindow(QWidget):
         self.back_signal.emit()
 
     def reset_ui(self):
-        self.progress.setValue(0); self.progress.hide()
-        self.btn_action_send.setEnabled(True); self.btn_action_send.setText("Send to Device")
-        self.preview_send.setText("No File Selected"); self.preview_send.set_active(False); self.anim_send.start()
-        self.selected_file = None
-        self.last_saved_path = None # Reset saved path
-        self.btn_toggle_recv.show(); self.btn_save_file.hide(); self.btn_open_file.hide(); self.btn_close_action.hide()
-        self.status_icon.setText("Receive Mode\nOFF"); self.status_icon.set_active(False)
-        self.lbl_recv_status.setText("Ready to start receiving...")
+        """Safe reset of all UI elements"""
+        try:
+            self.progress.setValue(0); self.progress.hide()
+            
+            # Reset Sender
+            self.btn_action_send.setEnabled(True)
+            self.btn_action_send.setText("Send to Device")
+            
+            if hasattr(self, 'preview_send'):
+                self.preview_send.setPixmap(QPixmap()) 
+                self.preview_send.setText("No File Selected")
+                self.preview_send.set_active(False)
+                if hasattr(self, 'anim_send'): self.anim_send.start()
+            
+            self.selected_file = None
+            self.last_saved_path = None
+            
+            # Reset Receiver
+            self.btn_toggle_recv.show()
+            self.btn_save_file.hide()
+            self.btn_open_file.hide()
+            self.btn_close_action.hide()
+            
+            if hasattr(self, 'status_icon'):
+                self.status_icon.setPixmap(QPixmap())
+                self.status_icon.setText("Receive Mode\nOFF")
+                self.status_icon.set_active(False)
+            
+            self.lbl_recv_status.setText("Ready to start receiving...")
+            
+        except Exception as e:
+            print(f"Reset UI Error: {e}")
