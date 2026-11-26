@@ -144,58 +144,148 @@ class PremiumButton(QPushButton):
             QPushButton:disabled {{ background-color: rgba(148, 163, 184, 0.1); color: rgba(148, 163, 184, 0.5); border: 1px solid rgba(148, 163, 184, 0.2); }}
         """)
 
-# --- AI WORKER THREAD ---
+
+# --- FACE AUTHENTICATION WORKER ---
 class FaceAuthWorker(QThread):
+
     frame_captured = Signal(QImage)
     auth_success = Signal()
+    auth_failed = Signal(str)
 
     def __init__(self):
         super().__init__()
         self.running = True
 
     def run(self):
-        try:
-            cap = cv2.VideoCapture(0)
-            if not cap.isOpened(): return
+        cap = None
 
-            face_cascade_path = os.path.join(cv2.data.haarcascades, 'haarcascade_frontalface_default.xml')
+        try:
+            # Try the default webcam first
+            cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+
+            # Try another camera if camera 0 is unavailable
+            if not cap.isOpened():
+                cap.release()
+                cap = cv2.VideoCapture(1, cv2.CAP_DSHOW)
+
+            if not cap.isOpened():
+                self.auth_failed.emit(
+                    "Camera not detected. Check your webcam connection and permissions."
+                )
+                return
+
+            # Configure camera
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+
+            # Load face detection model
+            face_cascade_path = os.path.join(
+                cv2.data.haarcascades,
+                "haarcascade_frontalface_default.xml"
+            )
+
             face_cascade = cv2.CascadeClassifier(face_cascade_path)
-            
+
+            if face_cascade.empty():
+                self.auth_failed.emit(
+                    "Face detection model could not be loaded."
+                )
+                return
+
             consecutive_frames = 0
-            required_frames = 20 
-            
+            required_frames = 20
+
+            start_time = time.time()
+            timeout = 30
+
             while self.running:
+
                 ret, frame = cap.read()
-                if not ret: break
-                
+
+                if not ret or frame is None:
+                    self.auth_failed.emit(
+                        "Unable to read camera frames."
+                    )
+                    return
+
                 frame = cv2.flip(frame, 1)
-                gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                faces = face_cascade.detectMultiScale(gray, 1.1, 4)
-                
+
+                gray = cv2.cvtColor(
+                    frame,
+                    cv2.COLOR_BGR2GRAY
+                )
+
+                faces = face_cascade.detectMultiScale(
+                    gray,
+                    scaleFactor=1.1,
+                    minNeighbors=4,
+                    minSize=(40, 40)
+                )
+
                 if len(faces) > 0:
+
                     consecutive_frames += 1
+
                     for (x, y, w, h) in faces:
-                        cv2.rectangle(frame, (x, y), (x+w, y+h), (0, 255, 0), 1)
+                        cv2.rectangle(
+                            frame,
+                            (x, y),
+                            (x + w, y + h),
+                            (0, 255, 0),
+                            2
+                        )
+
                 else:
-                    consecutive_frames = 0 
-                
-                rgb_image = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                    consecutive_frames = 0
+
+                # Convert frame to Qt image
+                rgb_image = cv2.cvtColor(
+                    frame,
+                    cv2.COLOR_BGR2RGB
+                )
+
                 h, w, ch = rgb_image.shape
-                bytes_per_line = ch * w
-                qt_image = QImage(rgb_image.data, w, h, bytes_per_line, QImage.Format_RGB888)
+
+                qt_image = QImage(
+                    rgb_image.data,
+                    w,
+                    h,
+                    ch * w,
+                    QImage.Format_RGB888
+                ).copy()
+
                 self.frame_captured.emit(qt_image)
-                
+
+                # Successful face detection
                 if consecutive_frames >= required_frames:
+
                     self.auth_success.emit()
-                    self.running = False
-                    break
+                    return
+
+                # Timeout protection
+                if time.time() - start_time > timeout:
+
+                    self.auth_failed.emit(
+                        "No face detected. Please try again with your face visible."
+                    )
+                    return
+
                 time.sleep(0.03)
-            cap.release()
-        except: pass
+
+        except Exception as e:
+
+            self.auth_failed.emit(
+                f"Face verification error: {str(e)}"
+            )
+
+        finally:
+
+            if cap is not None:
+                cap.release()
 
     def stop(self):
         self.running = False
-        self.wait() 
+        self.wait(3000)
 
 # --- HELPER: ICON COLORING ---
 def get_colored_icon(filename, color_hex):
@@ -413,12 +503,64 @@ class LoginWindow(QWidget):
         self.face_worker = FaceAuthWorker()
         self.face_worker.frame_captured.connect(self.update_camera_frame)
         self.face_worker.auth_success.connect(self.on_verification_success)
+        self.face_worker.auth_failed.connect(self.on_verification_failed)
         self.face_worker.start()
 
     def update_camera_frame(self, image):
         self.lbl_camera.setPixmap(QPixmap.fromImage(image).scaled(
             self.lbl_camera.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation
         ))
+
+    
+    def on_verification_failed(self, message):
+        # Print the actual cause in the VS Code terminal for debugging.
+        print("FACE VERIFICATION ERROR:", repr(message))
+
+        self.is_face_verified = False
+
+        # Stop the camera and restore the login interface.
+        self.stop_camera_view()
+
+        self.chk_face.setChecked(False)
+        self.chk_face.setText(" Verify Identity (Face ID)")
+        self.set_checkbox_icon("#ef4444", size=26)
+        self.title.setText("Face Verification Failed")
+
+        # Use an explicitly styled dialog so its message and button
+        # remain readable with the application's dark theme.
+        from PySide6.QtWidgets import QMessageBox
+
+        msg = QMessageBox(self)
+        msg.setWindowTitle("Face Verification Error")
+        msg.setIcon(QMessageBox.Warning)
+        msg.setText(str(message))
+        msg.setStandardButtons(QMessageBox.Ok)
+        msg.setStyleSheet("""
+            QMessageBox {
+                background-color: #192b40;
+                color: white;
+            }
+
+            QMessageBox QLabel {
+                color: white;
+                font-size: 14px;
+                min-width: 300px;
+            }
+
+            QMessageBox QPushButton {
+                background-color: #11a9bd;
+                color: white;
+                border: none;
+                padding: 8px 25px;
+                border-radius: 5px;
+                min-width: 70px;
+            }
+
+            QMessageBox QPushButton:hover {
+                background-color: #0d899a;
+            }
+        """)
+        msg.exec()
 
     def on_verification_success(self):
         self.is_face_verified = True
